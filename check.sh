@@ -55,7 +55,7 @@ f=$(find /etc /usr/local -xdev \( -name '*.pacnew' -o -name '*.pacsave' \) 2>/de
 f=$(pacman -Qdtq 2>/dev/null)
 [[ -z $f ]] && ok "No orphan packages" || info "Orphans (not needed by anything): $(echo $f)"
 
-f=$(ss -tlnpH | awk '$4 !~ /^(127\.|\[::1\]|172\.17\.0\.1:)/ && $4 !~ /%lo:/ {print $4" "$6}')
+f=$(ss -tlnpH | awk '$4 !~ /^(127\.|\[::1\]|\[::ffff:127\.|172\.17\.0\.1:)/ && $4 !~ /%lo:/ {print $4" "$6}')
 [[ -z $f ]] && ok "No TCP port open to the network" || info "TCP ports open to the network (ufw still drops incoming):"$'\n'"$f"
 
 if [[ -r /etc/sudoers.d ]]; then

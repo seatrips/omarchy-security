@@ -51,8 +51,12 @@ arch-audit --upgradable --format '%n: %t (%s)' 2>/dev/null \
   | report arch-audit "Security updates available — run omarchy update"
 
 # 2. Rootkit and tampered-file check
+# Indented lines continue the warning above (e.g. which process); join them so the
+# alert names the culprit. Drop PIDs so a restart doesn't count as a new finding.
 rkhunter --check --skip-keypress --report-warnings-only --nocolors 2>/dev/null \
-  | grep -E '^Warning:' | report rkhunter "Rootkit Hunter warning"
+  | awk '/^Warning:/ {if (w) print w; w=$0; next} /^[[:space:]]+[^[:space:]]/ && w {sub(/^[[:space:]]+/, " "); w=w $0} END {if (w) print w}' \
+  | sed -E 's/[[:space:]]+PID: [0-9]+//g; s/[[:space:]]+/ /g' \
+  | report rkhunter "Rootkit Hunter warning"
 
 # 3. Weekly system hardening audit (Sundays, or if it has never run)
 if [[ $(date +%u) == 7 || ! -f $STATE/lynis.seen ]]; then
@@ -66,8 +70,11 @@ fi
   systemctl --failed --no-legend --plain 2>/dev/null | awk '{print "Failed service: "$1}'
   find /etc /usr/local -xdev \( -name '*.pacnew' -o -name '*.pacsave' \) 2>/dev/null \
     | sed 's/^/Config needs merging: /'
-  # TCP ports reachable from the network (loopback and the Docker DNS stub are fine)
-  ss -tlnpH 2>/dev/null | awk '$4 !~ /^(127\.|\[::1\]|172\.17\.0\.1:)/ && $4 !~ /%lo:/ {print "Listening on network: "$4" "$6}'
+  # TCP ports reachable from the network (loopback, incl. IPv4-mapped [::ffff:127.x],
+  # and the Docker DNS stub are fine). Drop pid/fd so a restart or reboot of the same
+  # program on the same port doesn't count as a new finding.
+  ss -tlnpH 2>/dev/null \
+    | awk '$4 !~ /^(127\.|\[::1\]|\[::ffff:127\.|172\.17\.0\.1:)/ && $4 !~ /%lo:/ {u=$6; gsub(/,pid=[0-9]+,fd=[0-9]+/, "", u); print "Listening on network: "$4" "u}'
   grep -rhs NOPASSWD /etc/sudoers /etc/sudoers.d | grep -v '^\s*#' | sed 's/^/Passwordless sudo: /'
   systemctl is-active -q ufw || echo "Firewall (ufw) is not active"
   systemctl is-active -q opensnitchd || echo "OpenSnitch is not running"

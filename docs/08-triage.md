@@ -26,8 +26,16 @@ sudo tail -40 /var/log/security-watch.log
 1. Read the exact line in `/var/log/rkhunter.log`: which file, which test.
 2. **File properties changed** (hash, size, date): did an update just replace it? `pacman -Qo <file>` gives the package; `pacman -Qkk <package>` checks it against the package's own hashes. If pacman says it's fine, run `sudo rkhunter --propupd`.
 3. **Hidden file or `/dev` file:** find what made it. `ls -la`, `file`, `pacman -Qo`, and for `/dev/shm` files check which program has them open: `sudo lsof <file>`.
-4. Only when you know it's harmless, add a line to `/etc/rkhunter.conf.local` (`ALLOWHIDDENFILE=`, `ALLOWDEVFILE=`, `SCRIPTWHITELIST=`) with a comment saying what it is.
-5. If you **can't** explain it: take the laptop off the network and ask for help before you do anything else.
+4. **Suspicious (large) shared memory segments:** the warning names the process. Java and Electron apps
+   (for example the Sparrow wallet) hold a buffer just over rkhunter's 1 MB limit; that's normal. If it's an
+   app you installed and trust, whitelist its path: `ALLOWIPCPROC=/path/to/program`.
+5. **Network TCP port N is being used. Possible rootkit: …:** rkhunter knows ports that old rootkits used.
+   A normal program can pick the same number as a random port. `sudo ss -tnp | grep :N` shows which program;
+   if nothing is on it any more, it was a passing connection. A rootkit named for Solaris or BSD can't run on Linux.
+6. **User or group 'X' has been added:** a package you just installed made its own system user
+   (for example `clamav`). `pacman -Qi X` and the install date in `/var/log/pacman.log` confirm it.
+7. Only when you know it's harmless, add a line to `/etc/rkhunter.conf.local` (`ALLOWHIDDENFILE=`, `ALLOWDEVFILE=`, `SCRIPTWHITELIST=`, `ALLOWIPCPROC=`) with a comment saying what it is.
+8. If you **can't** explain it: take the laptop off the network and ask for help before you do anything else.
 
 ## An app suddenly can't connect
 
