@@ -61,7 +61,8 @@ stopped or noticed early. This repo shares what we learned so other Omarchy user
 | — | When you get a notification | What each alert means and what to do | [docs/08-triage.md](docs/08-triage.md) |
 | — | Habits | Updates, apps, secrets, git | [docs/09-habits.md](docs/09-habits.md) |
 
-The idea: **quiet unless action is needed.** You get a desktop notification only for a *new* finding, plus a short "all clear" after each update.
+The idea: **quiet unless action is needed.** Each scan ends with one popup: a green happy face that fades by itself when all is good,
+an orange face for something new to check, a red face when something is really wrong. Orange and red have a **Check with Claude** button.
 
 ## How to use this guide
 
@@ -121,8 +122,8 @@ You'll **see** these layers at work. The popups and notifications are your proof
 | You see | From | Means | What to do |
 |---|---|---|---|
 | A popup: *"<program> wants to connect to <host>"* | OpenSnitch | a program goes online for the first time | allow it if you know the program and why it needs the network; otherwise deny |
-| *"Post-update scan: all clear"* | Security Watch | the scan after your update found nothing new | nothing: this is the "it works" sign after every update |
-| *"Security updates available"*, *"Rootkit Hunter warning"*, *"System check warning"*, … | Security Watch | something new needs a look | `sudo tail -40 /var/log/security-watch.log`, then [docs/08-triage.md](docs/08-triage.md) |
+| 🟢 *"Security Watch: all good"* | Security Watch | the scan (daily, and after every update) found nothing new | nothing: this is the "it works" sign |
+| 🟠 *"something to check"* / 🔴 *"something is wrong"* | Security Watch | something new needs a look | **Check with Claude** or **Show details** on the popup, then [docs/08-triage.md](docs/08-triage.md) |
 | *"Blocked network protocol: sctp"* | protocol block | a program tried to use a blocked protocol | only if you need that program: delete its line, see [docs/06](docs/06-blocked-protocols.md) |
 | A Bluetooth passkey to confirm | `bluetoothctl` | a device wants to pair | say yes only if the code matches the device you're pairing |
 
@@ -133,7 +134,7 @@ The rest of the time it stays quiet: Security Watch never repeats a finding it a
 ```bash
 # Security Watch + the post-update notification (runs a full scan, takes a few minutes)
 sudo touch /var/lib/security-watch/after-update && sudo systemctl start security-watch
-# -> "Post-update scan: all clear" (or the findings)
+# -> green "Security Watch: all good" (or orange/red with the findings)
 
 # Protocol block
 python3 -c 'import socket; socket.socket(socket.AF_INET, socket.SOCK_STREAM, 132)'

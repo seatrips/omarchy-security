@@ -27,8 +27,8 @@ Exec = /bin/sh -c 'touch /var/lib/security-watch/after-update; /usr/bin/systemct
 
 After the scan you get **one** notification:
 
-- **"Post-update scan: all clear"**: nothing new. Nothing to do.
-- or the findings: a vulnerable package, a rootkit warning, a failed service, a `.pacnew` file, a new open port, sshd enabled, ufw or OpenSnitch off, Bluetooth auto-accept back.
+- 🟢 **"Security Watch: all good"**: nothing new after the update. Nothing to do.
+- 🟠 or 🔴 with the findings: a vulnerable package, a rootkit warning, a failed service, a `.pacnew` file, a new open port, sshd enabled, ufw or OpenSnitch off, Bluetooth auto-accept back. See [08-triage.md](08-triage.md).
 
 Install:
 

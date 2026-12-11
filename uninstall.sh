@@ -9,8 +9,9 @@ set -uo pipefail
 echo "==> Security Watch and post-update hooks"
 sudo systemctl disable --now security-watch.timer
 sudo rm -f /etc/systemd/system/security-watch.{service,timer} \
-  /usr/local/bin/security-watch \
+  /usr/local/bin/security-watch /usr/local/bin/security-watch-ask \
   /etc/pacman.d/hooks/zz-security-watch.hook /etc/pacman.d/hooks/rkhunter-propupd.hook
+sudo rm -rf /usr/local/share/security-watch
 sudo systemctl daemon-reload
 
 echo "==> Kernel hardening and protocol block"

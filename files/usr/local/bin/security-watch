@@ -6,6 +6,9 @@ set -u
 STATE=/var/lib/security-watch
 LOG=/var/log/security-watch.log
 NOTIFY_USER=CHANGEME  # install.sh sets this to your user
+SHARE=/usr/local/share/security-watch   # the three faces: good, check, bad
+ASK=/usr/local/bin/security-watch-ask   # what the popup's buttons run
+OMARCHY_SEND=/usr/share/omarchy/bin/omarchy-notification-send
 mkdir -p "$STATE"
 
 # Only one run at a time
@@ -14,32 +17,65 @@ flock -n 9 || exit 0
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
+# notify good|check|bad TITLE BODY
+#   good   green happy face, fades away by itself
+#   check  orange neutral face, stays until you close it
+#   bad    red unhappy face, stays, in the urgent colours
+# check and bad get two buttons: "Check with Claude" and "Show details".
 notify() {
-  local uid
-  uid=$(id -u "$NOTIFY_USER")
-  [[ -S /run/user/$uid/bus ]] || return 1
-  runuser -u "$NOTIFY_USER" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    notify-send -u critical -a "Security Watch" "$1" "$2"
+  local level=$1 title=$2 body=$3 uid bus urgency
+  uid=$(id -u "$NOTIFY_USER") || return 1
+  bus=/run/user/$uid/bus
+  [[ -S $bus ]] || return 1
+  local as=(runuser -u "$NOTIFY_USER" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" XDG_RUNTIME_DIR="/run/user/$uid")
+  case $level in good) urgency=low ;; check) urgency=normal ;; *) urgency=critical ;; esac
+  if [[ -x $OMARCHY_SEND ]]; then
+    local opts=(--app-name "Security Watch" -u "$urgency" --image "$SHARE/$level.svg")
+    if [[ $level == good ]]; then
+      "${as[@]}" "$OMARCHY_SEND" "${opts[@]}" --transient "$title" "$body"
+    else
+      "${as[@]}" "$OMARCHY_SEND" "${opts[@]}" --sticky "$title" "$body" \
+        --action "Check with Claude" "$ASK" claude --action "Show details" "$ASK" details
+    fi
+  else
+    # Not Omarchy: a plain popup, no buttons
+    "${as[@]}" notify-send -u "$urgency" -a "Security Watch" -i "$SHARE/$level.svg" "$title" "$body"
+  fi
+}
+
+# level_of CHECK FINDING -> bad (really wrong) or check (worth a look)
+level_of() {
+  case "$1:$2" in
+    "health:Firewall (ufw) is not active" | "health:OpenSnitch is not running" | \
+    "health:sshd is enabled" | health:bt-agent*) echo bad ;;
+    "health:Passwordless sudo: "*)   # NOPASSWD for everything, not one command
+      [[ $2 =~ NOPASSWD:[[:space:]]*ALL[[:space:]]*$ ]] && echo bad || echo check ;;
+    # rkhunter warnings that are usually a normal program (see docs/08-triage.md)
+    rkhunter:*"shared memory segments"* | rkhunter:*"has been added to the"* | \
+    rkhunter:*"is being used. Possible rootkit"*) echo check ;;
+    rkhunter:*) echo bad ;;   # changed system files, hidden files, rootkit signs
+    *) echo check ;;
+  esac
 }
 
 # Set by the pacman hook: this run follows an update
 AFTER_UPDATE=0
 [[ -f $STATE/after-update ]] && { AFTER_UPDATE=1; rm -f "$STATE/after-update"; }
-rm -f "$STATE/found-new"   # report() runs in a pipe subshell, so it flags via a file
+PENDING=$STATE/pending   # report() runs in a pipe subshell, so it collects via a file
+rm -f "$PENDING"
 
-# report NAME TITLE < findings
-# Notifies only about lines not already reported. They count as reported
-# only once the notification is delivered, so nothing is lost while logged out.
+# report NAME < findings
+# Collects lines not already reported; one popup at the end covers them all.
+# They count as reported only once that popup is delivered, so nothing is
+# lost while logged out.
 report() {
-  local name=$1 title=$2 seen="$STATE/$1.seen" current="$STATE/$1.current" new
+  local name=$1 seen="$STATE/$1.seen" current="$STATE/$1.current" new
   sort -u > "$current"
   touch "$seen"
   new=$(comm -23 "$current" "$seen")
   if [[ -n $new ]]; then
-    touch "$STATE/found-new"
     log "$name: new findings:"$'\n'"$new"
-    notify "$title" "$(head -5 <<<"$new")"$'\n\n'"Details: /var/log/security-watch.log" \
-      && cp "$current" "$seen"
+    sed "s/^/$name\t/" <<<"$new" >> "$PENDING"
   else
     # Forget fixed findings so they alert again if they come back
     cp "$current" "$seen"
@@ -48,7 +84,7 @@ report() {
 
 # 1. Installed packages with known vulnerabilities that an update fixes
 arch-audit --upgradable --format '%n: %t (%s)' 2>/dev/null \
-  | report arch-audit "Security updates available — run omarchy update"
+  | report arch-audit
 
 # 2. Rootkit and tampered-file check
 # Indented lines continue the warning above (e.g. which process); join them so the
@@ -56,13 +92,13 @@ arch-audit --upgradable --format '%n: %t (%s)' 2>/dev/null \
 rkhunter --check --skip-keypress --report-warnings-only --nocolors 2>/dev/null \
   | awk '/^Warning:/ {if (w) print w; w=$0; next} /^[[:space:]]+[^[:space:]]/ && w {sub(/^[[:space:]]+/, " "); w=w $0} END {if (w) print w}' \
   | sed -E 's/[[:space:]]+PID: [0-9]+//g; s/[[:space:]]+/ /g' \
-  | report rkhunter "Rootkit Hunter warning"
+  | report rkhunter
 
 # 3. Weekly system hardening audit (Sundays, or if it has never run)
 if [[ $(date +%u) == 7 || ! -f $STATE/lynis.seen ]]; then
   lynis audit system --quick --quiet --no-colors >/dev/null 2>&1
   grep -E '^warning\[\]=' /var/log/lynis-report.dat 2>/dev/null \
-    | cut -d'|' -f1-2 | sed 's/^warning\[\]=//' | report lynis "Lynis security warning"
+    | cut -d'|' -f1-2 | sed 's/^warning\[\]=//' | report lynis
 fi
 
 # 4. System health and safety settings (cheap; matters most after updates)
@@ -81,12 +117,39 @@ fi
   systemctl is-enabled -q sshd 2>/dev/null && echo "sshd is enabled"
   [[ $(readlink "/home/$NOTIFY_USER/.config/systemd/user/bt-agent.service") == /dev/null ]] \
     || echo "bt-agent (Bluetooth auto-accept) is no longer masked"
-} | report health "System check warning"
+} | report health
 
-if (( AFTER_UPDATE )); then
-  log "after-update scan done"
-  [[ -f $STATE/found-new ]] || notify "Post-update scan: all clear" \
-    "No new vulnerabilities, rootkit warnings or system problems after the update."
+(( AFTER_UPDATE )) && log "after-update scan done"
+
+# 5. One popup for the whole run
+when="today's check"; (( AFTER_UPDATE )) && when="the update"
+if [[ -s $PENDING ]]; then
+  # Rank each finding (1 = red, 2 = orange), worst first, and keep a copy the
+  # popup's buttons can read (no secrets: the same lines as the log).
+  ranked=$(while IFS=$'\t' read -r name line; do
+             [[ $(level_of "$name" "$line") == bad ]] && r=1 || r=2
+             printf '%s\t%s\t%s\n' "$r" "$name" "$line"
+           done < "$PENDING" | sort -t$'\t' -k1,1 -s)
+  {
+    echo "Security Watch alert, $(date '+%F %T') (after $when)"
+    echo
+    awk -F'\t' '{printf "%-7s %-10s %s\n", ($1 == 1 ? "RED" : "ORANGE"), $2, $3}' <<<"$ranked"
+  } > "$STATE/last-alert.txt"
+  chmod 644 "$STATE/last-alert.txt"
+
+  count=$(wc -l <<<"$ranked")
+  body=$(cut -f3 <<<"$ranked" | head -4 | cut -c1-140 | sed 's/^/• /')
+  (( count > 4 )) && body+=$'\n'"…and $((count - 4)) more"
+  if [[ ${ranked:0:1} == 1 ]]; then
+    level=bad title="Security Watch: something is wrong"
+  else
+    level=check title="Security Watch: something to check"
+  fi
+  if notify "$level" "$title" "$body"; then
+    for name in $(cut -f1 "$PENDING" | sort -u); do cp "$STATE/$name.current" "$STATE/$name.seen"; done
+  fi
+else
+  notify good "Security Watch: all good" "No new problems after $when."
 fi
 
 log "run complete"

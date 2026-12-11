@@ -1,14 +1,18 @@
 # 8. When you get a notification
 
-First step for every Security Watch alert:
+Every Security Watch scan ends with one popup:
 
-```bash
-sudo tail -40 /var/log/security-watch.log
-```
-
-| Notification | Meaning | What to do |
+| Popup | Means | What to do |
 |---|---|---|
-| **Post-update scan: all clear** | nothing new after the update | nothing |
+| 🟢 happy face, **all good** | the scan found nothing new | nothing: this is the "it works" sign. It fades by itself |
+| 🟠 neutral face, **something to check** | something new that's usually harmless but worth a look (a new open port, a failed service, a security update, a `.pacnew`, a "usually normal" rkhunter warning) | click **Check with Claude** or **Show details**. It stays until you close it |
+| 🔴 unhappy face, **something is wrong** | firewall or OpenSnitch off, sshd on, Bluetooth auto-accept back, passwordless sudo for everything, or rkhunter sees changed system files or rootkit signs | look now: **Check with Claude**, or **Show details** and the steps below |
+
+**Show details** lists the new findings worst first (also in `/var/lib/security-watch/last-alert.txt`).
+The full history: `sudo tail -40 /var/log/security-watch.log`.
+
+| Finding | Meaning | What to do |
+|---|---|---|
 | **Security updates available — run omarchy update** | an installed package has a known vulnerability and the fixed version is out | `omarchy update` |
 | **Rootkit Hunter warning** | rkhunter saw something unusual | see below; don't whitelist without checking |
 | **Lynis security warning** | a new hardening warning | `sudo lynis show details <TEST-ID>` |

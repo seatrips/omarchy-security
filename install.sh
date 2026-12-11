@@ -47,6 +47,12 @@ echo "==> 3. Security Watch (notifies $USER)"
 sinstall 644 $F/etc/rkhunter.conf.local /etc/rkhunter.conf.local
 sinstall 644 $F/etc/lynis/custom.prf /etc/lynis/custom.prf
 sinstall_user $F/usr/local/bin/security-watch /usr/local/bin/security-watch
+# The popup: faces, its buttons' helper, and the triage guide the buttons show
+sinstall 755 $F/usr/local/bin/security-watch-ask /usr/local/bin/security-watch-ask
+for face in good check bad; do
+  sinstall 644 $F/usr/local/share/security-watch/$face.svg /usr/local/share/security-watch/$face.svg
+done
+sinstall 644 docs/08-triage.md /usr/local/share/security-watch/triage.md
 sinstall 644 $F/etc/systemd/system/security-watch.service /etc/systemd/system/security-watch.service
 sinstall 644 $F/etc/systemd/system/security-watch.timer /etc/systemd/system/security-watch.timer
 sudo rkhunter --propupd --nolog   # rkhunter's "known good" file baseline
